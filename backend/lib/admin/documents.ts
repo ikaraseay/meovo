@@ -23,6 +23,9 @@ export type DocumentErrorCode =
   | 'series_invalid'
   | 'series_order_invalid'
 
+/** 正文格式 —— markdown（老稿）| typst（现在的稿） */
+export type DocumentFormat = 'markdown' | 'typst'
+
 export interface DocumentInput {
   slug?: unknown
   /** 客户端按标题猜的 slug —— 服务端只在没给 slug 时用它 */
@@ -31,6 +34,8 @@ export interface DocumentInput {
   title?: unknown
   description?: unknown
   body?: unknown
+  /** 正文格式 —— 不写按 markdown */
+  format?: unknown
   pubDate?: unknown
   updatedDate?: unknown
   category?: unknown
@@ -47,6 +52,8 @@ export interface NormalizedDocument {
   title: string
   description: string
   body: string
+  /** 正文格式 */
+  format: DocumentFormat
   pubDate: string | null
   updatedDate: string | null
   category: string | null
@@ -168,6 +175,27 @@ function asDate(value: unknown): string | null {
 }
 
 /**
+ * 正文落到哪一列 —— 换格式时另一份留着，不丢稿。
+ *
+ * body 里永远是 markdown 原文，body_typst 里永远是 Typst 源码；
+ * format 决定哪一份是「正文」，哪一份是留着的老稿。
+ *
+ * @param format - 这篇现在的格式
+ * @param submitted - 这次提交上来的正文
+ * @param existing - 库里已有的两份正文
+ */
+export function splitBody(
+  format: DocumentFormat,
+  submitted: string,
+  existing: { body: string; bodyTypst: string | null },
+): { body: string; bodyTypst: string | null } {
+  if (format === 'typst') {
+    return { body: existing.body, bodyTypst: submitted }
+  }
+  return { body: submitted, bodyTypst: existing.bodyTypst }
+}
+
+/**
  * 校验并规范化一份文档。
  * 有错就返回错误代码 —— 界面按代码查词典翻译。
  */
@@ -231,6 +259,7 @@ export function normalizeDocument(input: DocumentInput): {
       title,
       description: asText(input.description).trim(),
       body: asText(input.body),
+      format: asText(input.format).trim() === 'typst' ? 'typst' : 'markdown',
       pubDate,
       updatedDate,
       category: category || null,

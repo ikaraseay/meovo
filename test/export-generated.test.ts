@@ -1,12 +1,56 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readObfuscatedContact } from '../backend/scripts/obfuscate-contact.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+test('邮箱导出只保留原生 Cloudflare 标记，并拒绝明文或错误收件地址', () => {
+  const email = 'probe-7fc1@example.com'
+  const token = Buffer.concat([
+    Buffer.from([0x72]),
+    Buffer.from(email).map((byte) => byte ^ 0x72),
+  ]).toString('hex')
+  const href = `/cdn-cgi/l/email-protection#${token}`
+  const decoder = '/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js'
+  const html = `<a id="zh" href="${href}"><span class="__cf_email__" data-cfemail="${token}">[email protected]</span></a>` +
+    `<script src="${decoder}"></script><script>throw new Error('discarded')</script>`
+
+  assert.deepEqual(readObfuscatedContact(html, { zh: email }), {
+    links: { zh: { href, text: token } },
+    decoder,
+  })
+  assert.throws(() => readObfuscatedContact(html + email, { zh: email }), /did not obfuscate/)
+  assert.throws(() => readObfuscatedContact(html, { zh: 'other@example.com' }), /did not obfuscate/)
+  assert.throws(() => readObfuscatedContact(html.replace(decoder, '//example.com/email-decode.min.js'), { zh: email }), /did not supply/)
+})
+
+/**
+ * 依赖从真仓库软链过去 —— 导出脚本现在要用 marked（markdown → typst）
+ * 与 typst-wasm（编译），临时仓库里没有 node_modules 就跑不起来。
+ */
+function linkDependencies(repo: string): void {
+  const modules = join(repo, 'node_modules')
+  mkdirSync(modules, { recursive: true })
+  for (const entry of readdirSync(join(ROOT, 'node_modules'), { withFileTypes: true })) {
+    if (entry.name === '.bin') continue
+    symlinkSync(join(ROOT, 'node_modules', entry.name), join(modules, entry.name))
+  }
+}
 
 /**
  * 生成的数据目录不在 git 里（projects.ts / links.ts / article-summaries.ts 都 gitignored）——
@@ -17,7 +61,9 @@ test('导出脚本：干净克隆里也能把生成物写出来（目录自己�
   const repo = mkdtempSync(join(tmpdir(), 'meovo-export-'))
   // 只搬导出脚本要用的那几个文件（脚本的 ROOT = 它自己所在仓库的根）
   cpSync(join(ROOT, 'backend'), join(repo, 'backend'), { recursive: true })
+  cpSync(join(ROOT, 'config'), join(repo, 'config'), { recursive: true })
   cpSync(join(ROOT, 'frontend/lib'), join(repo, 'frontend/lib'), { recursive: true })
+  linkDependencies(repo)
   mkdirSync(join(repo, 'frontend/i18n'), { recursive: true })
   assert.equal(existsSync(join(repo, 'frontend/data')), false, '前提：干净克隆里没有 frontend/data')
 
@@ -27,7 +73,7 @@ test('导出脚本：干净克隆里也能把生成物写出来（目录自己�
     stdio: 'pipe',
   })
 
-  for (const file of ['projects.ts', 'links.ts', 'article-summaries.ts']) {
+  for (const file of ['projects.ts', 'links.ts', 'article-summaries.ts', 'contact-email.ts']) {
     assert.ok(existsSync(join(repo, 'frontend/data', file)), '没写出 frontend/data/' + file)
   }
   assert.ok(existsSync(join(repo, 'frontend/i18n/overrides.ts')), '没写出 frontend/i18n/overrides.ts')
@@ -36,7 +82,9 @@ test('导出脚本：干净克隆里也能把生成物写出来（目录自己�
 test('导出脚本：WORKERS_CI 构建环境下仍会导出项目与友链，且不跑本地 D1 同步', () => {
   const repo = mkdtempSync(join(tmpdir(), 'meovo-export-ci-'))
   cpSync(join(ROOT, 'backend'), join(repo, 'backend'), { recursive: true })
+  cpSync(join(ROOT, 'config'), join(repo, 'config'), { recursive: true })
   cpSync(join(ROOT, 'frontend/lib'), join(repo, 'frontend/lib'), { recursive: true })
+  linkDependencies(repo)
   mkdirSync(join(repo, 'frontend/i18n'), { recursive: true })
   mkdirSync(join(repo, 'frontend/content/generated'), { recursive: true })
   mkdirSync(join(repo, 'frontend/content/blog'), { recursive: true })
@@ -72,6 +120,8 @@ if (sql.includes('FROM projects')) {
     sort_order: 0,
     created_at: '2026-11-01T00:00:00.000Z',
   }]
+} else if (sql.includes('FROM settings')) {
+  results = [{ key: 'site.email', value: JSON.stringify({ zh: 'contact@example.test' }) }]
 }
 process.stdout.write(JSON.stringify([{ success: true, results }]))
 `,
@@ -87,6 +137,8 @@ process.stdout.write(JSON.stringify([{ success: true, results }]))
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       WORKERS_CI: '1',
+      SESSION_SECRET: '',
+      ADMIN_PASSWORD_HASH: '',
     },
   })
 
@@ -96,4 +148,7 @@ process.stdout.write(JSON.stringify([{ success: true, results }]))
 
   const linksSource = readFileSync(join(repo, 'frontend/data/links.ts'), 'utf8')
   assert.match(linksSource, /"name": "Example"/)
+
+  const overridesSource = readFileSync(join(repo, 'frontend/i18n/overrides.ts'), 'utf8')
+  assert.doesNotMatch(overridesSource, /site\.email|contact@example\.test/)
 })

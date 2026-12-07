@@ -6,6 +6,8 @@
  * 没有语言上下文 —— 中英文都摆出来。
  */
 import BaseLayout from '../layouts/BaseLayout.astro'
+import ContactEmail from '../components/ContactEmail.astro'
+import { contactDecoder } from '../data/contact-email'
 import { asciiArt, colorizeArt } from '../lib/ascii-art'
 import { t } from '../i18n'
 
@@ -47,12 +49,12 @@ const prompt = `${t('zh', 'site.author')}@astro`
         {/* 有错或建议 —— 留个邮箱 */}
         <p class="term__line term__dim">
           {t('zh', 'error404.feedback')}
-          <a href={`mailto:${t('zh', 'site.email')}`}>{t('zh', 'site.email')}</a>
         </p>
+        <ContactEmail class="term__line" locale="zh" />
         <p class="term__line term__dim">
           {t('en', 'error404.feedback')}
-          <a href={`mailto:${t('en', 'site.email')}`}>{t('en', 'site.email')}</a>
         </p>
+        <ContactEmail class="term__line" locale="en" />
 
         <div class="term__actions">
           <a class="ui-btn ui-btn--primary" href="/zh/">{t('zh', 'error404.home')}</a>
@@ -63,6 +65,7 @@ const prompt = `${t('zh', 'site.author')}@astro`
       </div>
     </div>
   </div>
+  {contactDecoder && <script is:inline defer data-cfasync="false" src={contactDecoder}></script>}
 </BaseLayout>
 
 <style>

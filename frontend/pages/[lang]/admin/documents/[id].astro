@@ -1,6 +1,6 @@
 ---
 /**
- * 文档编辑器 —— 新建 / 修改 / 预览 / 插图 / 导入 .md。
+ * 文档编辑器 —— 新建 / 修改 / 预览 / 插图 / 导入 .typ 或 .md。
  *
  * 中英文各摆一块编辑界面：同一篇文章的两个语言版本，
  * 标题 / 摘要 / 正文各自独立，链接与分类这些字段共用。
@@ -10,6 +10,9 @@
  * 改了链接，旧的地址就全废了。要换标题不影响链接。
  */
 export const prerender = false
+Astro.csp?.insertScriptResource("'self'")
+Astro.csp?.insertScriptResource("'wasm-unsafe-eval'")
+Astro.csp?.insertDirective("worker-src 'self'")
 
 import AdminLayout from '../../../../layouts/AdminLayout.astro'
 import { t, type Locale } from '../../../../i18n'
@@ -20,6 +23,8 @@ const locale = (Astro.params.lang as Locale) ?? 'zh'
 const docId = Astro.params.id ?? 'new'
 const isNew = docId === 'new'
 const langs = ['zh', 'en'] as const
+Astro.response.headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+Astro.response.headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
 ---
 
 <AdminLayout
@@ -100,7 +105,7 @@ const langs = ['zh', 'en'] as const
         <button class="ui-btn" type="button" data-admin-media-button>{t(locale, 'admin.action.insertImage')}</button>
         <label class="ui-btn admin-writing__import">
           {t(locale, 'admin.action.import')}
-          <input type="file" accept=".md,.markdown" hidden data-admin-import />
+          <input type="file" accept=".typ,.md,.markdown" hidden data-admin-import />
         </label>
         <button class="ui-btn admin-btn--danger" type="button" data-admin-delete hidden>{t(locale, 'admin.action.delete')}</button>
         <button class="ui-btn ui-btn--primary" type="submit">{t(locale, 'admin.action.save')}</button>
@@ -150,7 +155,7 @@ const langs = ['zh', 'en'] as const
               aria-valuenow={SPLIT_DEFAULT}
               tabindex="0"
             ></div>
-            <div class="admin-preview prose" data-admin-preview={lang}></div>
+            <div class="admin-preview prose" data-admin-preview={lang} aria-label={t(locale, 'admin.editor.viewPreview')}></div>
           </div>
         </section>
       ))
@@ -165,7 +170,7 @@ const langs = ['zh', 'en'] as const
   import { clampSplit, splitPercent, SPLIT_DEFAULT } from '../../../../lib/admin-preview'
   import { t } from '../../../../i18n'
   import { api, errorText, nextToken } from '../../../../../backend/lib/admin/client'
-  import { parseFrontmatter } from '../../../../../backend/lib/admin/frontmatter'
+  import { parseTypstFrontmatter } from '../../../../lib/typst/frontmatter'
   import {
     checkRequired,
     deriveSlug,
@@ -174,11 +179,12 @@ const langs = ['zh', 'en'] as const
   } from '../../../../../backend/lib/admin/documents'
   import { isTag } from '../../../../lib/tag'
   import {
-    EDITOR_TOOLS,
+    TYPST_EDITOR_TOOLS,
     wrapSelection,
     prefixLines,
-    insertLink,
-    insertTable,
+    insertTypstLink,
+    insertTypstTable,
+    typstImage,
     type EditResult,
   } from '../../../../lib/editor-tools'
 
@@ -189,6 +195,8 @@ const langs = ['zh', 'en'] as const
     title: string
     description: string
     body: string
+    body_typst: string | null
+    format: string
     pub_date: string | null
     updated_date: string | null
     category: string | null
@@ -230,6 +238,7 @@ const langs = ['zh', 'en'] as const
     gutter: HTMLElement
     timer: number
     seq: number
+    validatedSource?: string
     /** 上次是我们自己写过去的滚动比例 —— 回声不算用户滚动 */
     echo: number
   }
@@ -261,6 +270,7 @@ const langs = ['zh', 'en'] as const
   /** 系列 id —— 同样由标题派生，作者不填；改标题也不动它（地址要稳） */
   let groupSeriesId = ''
   let dirty = false
+  let saving = false
 
   function field(name: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null {
     return form?.elements.namedItem(name) as HTMLInputElement | null
@@ -384,11 +394,14 @@ const langs = ['zh', 'en'] as const
   }
 
   /** 一篇文档 → 一种语言 */
-  function fillDoc(lang: Lang, doc: DocumentRow) {
+  async function fillDoc(lang: Lang, doc: DocumentRow) {
     docs[lang] = { id: doc.id, status: doc.status, updatedAt: doc.updated_at }
     setLangField('title', lang, doc.title)
     setLangField('description', lang, doc.description)
-    setLangField('body', lang, doc.body)
+    const body = doc.format === 'typst'
+      ? doc.body_typst ?? ''
+      : await convertMarkdown(doc.body)
+    setLangField('body', lang, body)
     renderLangStatus(lang)
   }
 
@@ -460,6 +473,7 @@ const langs = ['zh', 'en'] as const
     }
     settings?.removeAttribute('open')
     renderStatus()
+    if (activePane) void refreshPreview(activePane)
   }
 
   function formatTime(value: string): string {
@@ -547,6 +561,7 @@ const langs = ['zh', 'en'] as const
       title: langField('title', lang)?.value ?? '',
       description: langField('description', lang)?.value ?? '',
       body: langField('body', lang)?.value ?? '',
+      format: 'typst',
       updatedAt: state.updatedAt ?? '',
     }
     // 整版都空 —— 这一版不存在（只写了中文是很正常的事）
@@ -598,6 +613,7 @@ const langs = ['zh', 'en'] as const
   }
 
   async function save(publish: boolean): Promise<boolean> {
+    if (saving || form?.inert) return false
     clearFieldErrors()
     // 先把两版都验一遍 —— 有漏填就别写库，免得存一半
     const issues = validateAll()
@@ -605,7 +621,17 @@ const langs = ['zh', 'en'] as const
       say(errorText(locale, issues[0]), true)
       return false
     }
+    saving = true
+    if (form) form.inert = true
+    if (publishButton) publishButton.disabled = true
     try {
+      for (const pane of panes) {
+        if (!publish && docs[pane.lang].status !== 'published') continue
+        if (!(await refreshPreview(pane, true))) {
+          setActiveLanguage(pane.lang)
+          return false
+        }
+      }
       let created: string | null = null
       for (const lang of LANGS) {
         try {
@@ -631,6 +657,10 @@ const langs = ['zh', 'en'] as const
       const detail = failure.errors?.map((code) => errorText(locale, code)).join(' / ')
       say(detail || errorText(locale, failure.code ?? 'request_failed'), true)
       return false
+    } finally {
+      saving = false
+      if (form) form.inert = false
+      if (publishButton) publishButton.disabled = false
     }
   }
 
@@ -738,17 +768,17 @@ const langs = ['zh', 'en'] as const
     if (!url) return
     applyEdit(
       pane,
-      insertLink(pane.body.value, pane.body.selectionStart, pane.body.selectionEnd, url, image),
+      insertTypstLink(pane.body.value, pane.body.selectionStart, pane.body.selectionEnd, url, image),
     )
   }
 
   function applyTable(pane: Pane) {
-    applyEdit(pane, insertTable(pane.body.value, pane.body.selectionStart))
+    applyEdit(pane, insertTypstTable(pane.body.value, pane.body.selectionStart, pane.body.selectionEnd))
   }
 
   function renderTools(pane: Pane) {
     pane.tools.textContent = ''
-    for (const tool of EDITOR_TOOLS) {
+    for (const tool of TYPST_EDITOR_TOOLS) {
       const button = document.createElement('button')
       button.className = 'ui-btn'
       button.type = 'button'
@@ -816,23 +846,51 @@ const langs = ['zh', 'en'] as const
 
   /* ---------------- 预览：停手就刷新 ---------------- */
 
-  async function refreshPreview(pane: Pane) {
+  async function convertMarkdown(source: string) {
+    const { markdownToTypst } = await import('../../../../lib/typst/from-markdown')
+    return markdownToTypst(source)
+  }
+
+  async function refreshPreview(pane: Pane, validate = false): Promise<boolean> {
+    if (!validate && pane.editor.classList.contains('is-preview-off')) return true
+    const source = pane.body.value
+    if (pane.validatedSource === source) {
+      pane.preview.removeAttribute('aria-busy')
+      return true
+    }
+    window.clearTimeout(pane.timer)
     const seq = ++pane.seq
+    pane.preview.setAttribute('aria-busy', 'true')
     try {
-      const data = await api<{ html: string }>('/api/admin/preview', {
-        method: 'POST',
-        body: JSON.stringify({ markdown: pane.body.value }),
-      })
-      // 慢的旧响应不许盖掉新的
-      if (seq !== pane.seq) return
-      // 换内容不换位置 —— 不然每敲一个字预览就跳回顶上
+      let html = ''
+      if (source.trim()) {
+        const { previewTypst } = await import('../../../../lib/typst/preview-browser')
+        if (seq !== pane.seq) return false
+        html = (await previewTypst(source)).html
+      }
+      if (seq !== pane.seq) return false
       const top = pane.preview.scrollTop
-      pane.preview.innerHTML = data.html
+      const template = document.createElement('template')
+      template.innerHTML = html
+      pane.preview.replaceChildren(template.content)
       pane.preview.scrollTop = top
       pane.echo = scrollRatio(pane.preview)
+      pane.validatedSource = source
+      return true
     } catch (error) {
-      const failure = error as { code?: string }
-      say(errorText(locale, failure.code ?? 'request_failed'), true)
+      if (seq !== pane.seq) return false
+      const message = t(locale, 'admin.editor.typstError')
+      const detail = document.createElement('pre')
+      detail.textContent = `${message}\n${error instanceof Error ? error.message : String(error)}`
+      pane.preview.replaceChildren(detail)
+      pane.validatedSource = undefined
+      if (validate) {
+        pane.editor.classList.remove('is-preview-off')
+        say(message, true)
+      }
+      return false
+    } finally {
+      if (seq === pane.seq) pane.preview.removeAttribute('aria-busy')
     }
   }
 
@@ -929,6 +987,7 @@ const langs = ['zh', 'en'] as const
   /** 正文改完停 400ms 就刷新一次预览 */
   function schedulePreview(pane: Pane) {
     window.clearTimeout(pane.timer)
+    pane.seq++
     pane.timer = window.setTimeout(() => void refreshPreview(pane), 400)
   }
 
@@ -942,6 +1001,7 @@ const langs = ['zh', 'en'] as const
     const end = body.selectionEnd ?? body.value.length
     body.value = body.value.slice(0, start) + text + body.value.slice(end)
     body.focus()
+    body.setSelectionRange(start + text.length, start + text.length)
     bodyChanged(pane)
   }
 
@@ -966,7 +1026,7 @@ const langs = ['zh', 'en'] as const
           image.loading = 'lazy'
           button.appendChild(image)
           button.addEventListener('click', () => {
-            insertAtCursor('![' + (item.alt || '') + '](/media/' + item.key + ')')
+            insertAtCursor(typstImage('/media/' + item.key, item.alt || ''))
           })
           picker.appendChild(button)
         }
@@ -984,23 +1044,29 @@ const langs = ['zh', 'en'] as const
       const file = input.files?.[0]
       const pane = activePane
       if (!file || !pane) return
-      const parsed = parseFrontmatter(await file.text())
-      const fields = parsed.fields
-      const title = typeof fields.title === 'string' ? fields.title : ''
-      const description = typeof fields.description === 'string' ? fields.description : ''
-      const category = typeof fields.category === 'string' ? fields.category : ''
-      const license = typeof fields.license === 'string' ? fields.license : ''
-      const pubDate = typeof fields.pubDate === 'string' ? fields.pubDate : ''
-      const tags = Array.isArray(fields.tags) ? fields.tags.map(String) : []
-      setLangField('title', pane.lang, title)
-      setLangField('description', pane.lang, description)
-      setField('category', category)
-      setField('license', license)
-      setField('pubDate', pubDate.slice(0, 10))
-      renderTags(tags)
-      setLangField('body', pane.lang, parsed.body)
-      bodyChanged(pane)
-      say(t(locale, 'admin.hint.imported'))
+      input.value = ''
+      try {
+        const parsed = parseTypstFrontmatter(await file.text())
+        const fields = parsed.fields
+        const body = /\.typ$/i.test(file.name) ? parsed.body : await convertMarkdown(parsed.body)
+        if (typeof fields.title === 'string') setLangField('title', pane.lang, fields.title)
+        if (typeof fields.description === 'string') setLangField('description', pane.lang, fields.description)
+        if (typeof fields.category === 'string') setField('category', fields.category)
+        if (typeof fields.license === 'string') setField('license', fields.license)
+        if (typeof fields.pubDate === 'string') setField('pubDate', fields.pubDate.slice(0, 10))
+        if (Array.isArray(fields.tags)) renderTags(fields.tags.map(String))
+        if (fields.series && typeof fields.series === 'object') {
+          const series = fields.series as Record<string, unknown>
+          if (typeof series.id === 'string') groupSeriesId = series.id
+          if (typeof series.title === 'string') setField('seriesTitle', series.title)
+          if (typeof series.order === 'number') setField('seriesOrder', String(series.order))
+        }
+        setLangField('body', pane.lang, body)
+        bodyChanged(pane)
+        say(t(locale, 'admin.hint.imported'))
+      } catch (error) {
+        say(error instanceof Error ? error.message : String(error), true)
+      }
     })
 
   /* ---------------- 载入 ---------------- */
@@ -1009,18 +1075,11 @@ const langs = ['zh', 'en'] as const
   async function loadSibling() {
     if (!groupSlug) return
     const other: Lang = currentLang === 'zh' ? 'en' : 'zh'
-    try {
-      const data = await api<{ document: DocumentRow | null }>(
-        '/api/admin/documents?slug=' + encodeURIComponent(groupSlug) + '&locale=' + other,
-      )
-      if (data.document) fillDoc(other, data.document)
-      else clearDoc(other)
-      const pane = panes.find((item) => item.lang === other)
-      if (pane) void refreshPreview(pane)
-    } catch (error) {
-      const failure = error as { code?: string }
-      say(errorText(locale, failure.code ?? 'request_failed'), true)
-    }
+    const data = await api<{ document: DocumentRow | null }>(
+      '/api/admin/documents?slug=' + encodeURIComponent(groupSlug) + '&locale=' + other,
+    )
+    if (data.document) await fillDoc(other, data.document)
+    else clearDoc(other)
   }
 
   async function load() {
@@ -1031,17 +1090,21 @@ const langs = ['zh', 'en'] as const
       renderStatus()
       return
     }
+    if (form) form.inert = true
+    if (publishButton) publishButton.disabled = true
     try {
       const data = await api<{ document: DocumentRow }>('/api/admin/documents/' + docId)
       const doc = data.document
       currentLang = doc.locale === 'en' ? 'en' : 'zh'
       setActiveLanguage(currentLang)
       fillShared(doc)
-      fillDoc(currentLang, doc)
+      await fillDoc(currentLang, doc)
       renderStatus()
       await loadSibling()
       const pane = panes.find((item) => item.lang === currentLang)
       if (pane) void refreshPreview(pane)
+      if (form) form.inert = false
+      if (publishButton) publishButton.disabled = false
     } catch (error) {
       const failure = error as { code?: string }
       say(errorText(locale, failure.code ?? 'request_failed'), true)

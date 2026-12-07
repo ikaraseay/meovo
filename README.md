@@ -54,7 +54,7 @@
 Meovo 是一个中英双语的个人博客，采用静态生成 + 运行时 Worker 的混合架构：
 
 - **前台纯静态**：页面在构建期就渲染好了，**运行时不查 D1** —— D1 只服务后台与构建流程；
-- **内容即数据**：后台（D1）写稿，构建期导出 markdown + 文案覆盖 + 项目清单 + 友链清单；
+- **内容即数据**：后台（D1）写 Typst，构建期导出文章、文案覆盖、项目和友链；
 - **双语对称**：`/zh/` 与 `/en/` 对称路由；同 slug 的两个文件互为翻译，缺一版时另一版顶上并标注；
 - **自建后台**：`/<lang>/admin/` —— 文章 / 项目 / 友链 / 界面文案 / 图库，单管理员，一个口令；
 - **液态玻璃主题**：卡片画布 + 折射玻璃 + 明暗跟随系统；
@@ -70,7 +70,7 @@ Meovo 是一个中英双语的个人博客，采用静态生成 + 运行时 Work
 ### 内容管理
 
 - **D1 驱动**：文章、项目、友链、界面文案都存在 Cloudflare D1，后台改完一键构建上线；
-- **构建期导出**：`pnpm build` 自动从 D1 拉取内容，生成 markdown 文件，静态输出纯 HTML；
+- **构建期导出**：`pnpm build` 自动从 D1 导出 `.typ` 并编译为静态 HTML；
 - **发布 ≠ 上线**：后台只改数据库，站点要等下一次构建（手动或 Deploy Hook 触发）；
 - **图库管理**：图片二进制进 R2，元数据进 D1，公开地址 `/media/<key>` 带 uuid 永久缓存；
 - **完整性闸门**：导出脚本检测「上次有文章、这次一篇都没有」的异常情况，防止误操作上线空站。
@@ -123,7 +123,7 @@ flowchart TB
     end
 
     subgraph Build["构建期"]
-        Export["export-d1-posts.mjs<br/>D1 → markdown"]
+        Export["export-d1-posts.mjs<br/>D1 → Typst"]
         Astro["astro build<br/>静态输出"]
         Worker["wrangler deploy<br/>Workers 部署"]
     end
@@ -149,7 +149,7 @@ flowchart TB
     DeployHook --> Astro
 ```
 
-**数据流**：后台改 D1 → 构建期导出 markdown → Astro 静态输出 → 部署到 Workers → 运行时纯静态，不碰数据库。
+**数据流**：后台改 D1 → 构建期导出并编译 Typst → Astro 静态输出 → 部署到 Workers → 读者访问静态页面。
 
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
@@ -314,6 +314,12 @@ bash scripts/ops.sh secrets
 
 **站点文案**：`config/site.json` 放默认值（`Meovo` / `你的笔名` / `you@example.com`）。个人的那几处不要提交进仓库，在后台「设置」里改（存 D1，构建期导出成 `frontend/i18n/overrides.ts`），这样公开仓库里只有默认配置。
 
+**公开页面安全**：Cloudflare 自定义域名负责安全响应头和机器人检测，动态后台使用 Astro CSP 响应头。Worker 直接响应时 Cloudflare 跳过邮箱混淆，构建因此通过同区 R2 自定义域名取得 Cloudflare 原生混淆的链接。关于页与 404 页只携带混淆标记和 Cloudflare 解码脚本。
+
+为邮箱构建单独建一个 R2 桶，接入一个同区 HTTPS 自定义域名，关闭 `r2.dev`，并给该域名配置 WAF 自定义规则，拦截没有正确 `X-Email-Build-Key` 请求头的访问。保留区域的 Email Address Obfuscation 开关。把 `EMAIL_OBFUSCATION_BUCKET`、`EMAIL_OBFUSCATION_ORIGIN` 和密钥 `EMAIL_OBFUSCATION_KEY` 放入 `config.env` 或 Workers Builds 的构建变量。桶沿用构建 Token 的 R2 写权限。
+
+构建会验证匿名请求被拒绝，只上传用于混淆的临时 HTML，验证 Cloudflare 输出并删除临时对象。检查失败时终止部署构建。邮箱继续在后台设置，发布后随站点重建更新。
+
 <p align="right">(<a href="#readme-top">返回顶部</a>)</p>
 
 <a id="structure"></a>
@@ -329,7 +335,7 @@ meovo/
 │   ├── pages/                      # 路由（[lang]/ 页面、api/ 接口、404）
 │   ├── components/                 # 组件（Article / FloatingBar / Comments / GlassWidget …）
 │   ├── styles/                     # tokens.css（结构刻度）+ themes/（语义色层）+ prose / terminal / admin
-│   ├── content/blog/               # 手写文章（<locale>/<slug>.md(x)）
+│   ├── content/blog/               # 手写文章（<locale>/<slug>.typ）
 │   ├── content/generated/          # 构建期导出的文章（不入库）
 │   ├── i18n/                       # 词典（ui.ts）+ 站点文案（site.json）+ 生成物（overrides.ts）
 │   ├── lib/                        # 通用逻辑（拖拽画布 / 布局数学 / 偏好 / 断点 / 搜索）
@@ -338,7 +344,7 @@ meovo/
 │   ├── lib/admin/                  # 会话 / 口令 / 文档 / 项目 / 友链 / 图库 / 导出
 │   ├── middleware.ts               # 鉴权（拦 /<lang>/admin/* 与 /api/admin/*）
 │   ├── db/migrations/              # D1 表结构
-│   └── scripts/                    # 构建期导出（内容 → markdown / 文案 / 项目）
+│   └── scripts/                    # 构建期导出（Typst 文章 / 文案 / 项目）
 ├── cloudflare/                     # 部署层
 │   ├── wrangler.jsonc              # Worker 绑定声明（占位符）
 │   └── public/                     # 静态资源 + _headers / _redirects
@@ -357,7 +363,7 @@ D1 是唯一真身，仓库里不留内容：
 
 | 东西 | 存在哪 | 怎么进站 |
 |---|---|---|
-| 文章 | D1 `documents` | 构建期导出 `frontend/content/generated/<locale>/<slug>.md` |
+| 文章 | D1 `documents` | 构建期导出 `frontend/content/generated/<locale>/<slug>.typ` |
 | 界面文案 | D1 `settings` | 构建期写 `frontend/i18n/overrides.ts`，叠在词典上 |
 | 项目 | D1 `projects` | 构建期写 `frontend/data/projects.ts`，关于页直接 import |
 | 友链 | D1 `friend_links` | 构建期写 `frontend/data/links.ts`，关于页直接 import |

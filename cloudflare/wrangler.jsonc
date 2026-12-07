@@ -8,6 +8,8 @@
     "directory": "../dist/client",
     "binding": "ASSETS"
   },
+  "workers_dev": false,
+  "preview_urls": false,
   // 后台的数据层：documents（草稿）+ media（图库元数据）+ login_attempts（限流）
   // ⚠️ 模版里是**占位符** —— 真值在 config.env（不入库），
   //    构建前由 scripts/apply-config.mjs 填回来（ops.sh doctor 会查两处是否一致）。

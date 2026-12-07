@@ -3,7 +3,7 @@
  * 清掉生成物 —— 本地不留文章与数据。
  * ---------------------------------------------------------
  * 内容在 D1 里（唯一的真身），本地这些只是构建期导出的副本：
- *   frontend/content/generated/   导出的文章 markdown
+ *   frontend/content/generated/   导出的 Typst 文章与旧 Markdown 原文
  *   frontend/i18n/overrides.ts     后台改过的文案
  *   frontend/data/projects.ts     项目
  *   frontend/data/links.ts        友链
@@ -19,6 +19,7 @@ const FILES = [
   join(ROOT, 'frontend/i18n/overrides.ts'),
   join(ROOT, 'frontend/data/projects.ts'),
   join(ROOT, 'frontend/data/links.ts'),
+  join(ROOT, 'frontend/data/contact-email.ts'),
 ]
 
 let removed = 0

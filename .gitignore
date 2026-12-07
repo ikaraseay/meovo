@@ -41,6 +41,7 @@ frontend/content/generated/.manifest.json
 # 导出按语言分目录（zh/、en/）—— 通配也要盖住子目录
 frontend/content/generated/**/*.md
 frontend/content/generated/**/*.mdx
+frontend/content/generated/**/*.typ
 
 # 开发笔记（issue / spec）—— 本地的事，不进模版仓库
 .scratch/
@@ -50,6 +51,7 @@ frontend/content/generated/**/*.mdx
 frontend/i18n/overrides.ts
 frontend/data/projects.ts
 frontend/data/links.ts
+frontend/data/contact-email.ts
 frontend/data/article-summaries.ts
 
 # 本地 Cloudflare 构建的 miniflare 注册目录（CLOUDFLARE_DEV_REGISTRY_PATH 指着它）

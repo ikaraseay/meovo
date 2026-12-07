@@ -6,6 +6,7 @@ import {
   deriveSlug,
   isSlug,
   normalizeDocument,
+  splitBody,
   todayDate,
   uniqueSlug,
 } from '../../../../../backend/lib/admin/documents.ts'
@@ -56,12 +57,16 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   const id = crypto.randomUUID()
+  // 新稿：正文按格式落到对应的那一列
+  const bodies = splitBody(values.format, values.body, { body: '', bodyTypst: null })
   const updatedAt = await createDocument(id, {
     slug,
     locale: values.locale,
     title: values.title,
     description: values.description,
-    body: values.body,
+    body: bodies.body,
+    bodyTypst: bodies.bodyTypst,
+    format: values.format,
     // 没填发布日期就用今天 —— 空着的话导出时只能拿创建时间顶
     pub_date: values.pubDate ?? todayDate(),
     updated_date: values.updatedDate,

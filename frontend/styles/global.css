@@ -401,3 +401,12 @@ html.targets-large :is(
   flex-direction: column;
   gap: var(--ui-space-md);
 }
+html.copy-preview [data-copy] {
+  cursor: pointer;
+}
+
+html.copy-preview [data-copy]:hover {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}

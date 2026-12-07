@@ -21,6 +21,7 @@
   text-align: justify;
   /* 英文版要断词连字符，否则两端对齐会拉出大空隙 */
   hyphens: auto;
+  overflow-wrap: anywhere;
 }
 
 /* 这几个不对齐：标题是短句（撑开反而怪），代码是等宽字（撑不开），
@@ -80,9 +81,87 @@
   text-decoration-color: currentColor;
 }
 
+/* ==================== 注释与参考文献 ====================
+   顺序编码制（GB/T 7714）：正文里的 `[1]` 与上标脚注号都是**纯文本标记**，
+   不加胶囊底色 —— 学术正文里它们就是字的一部分；文末的注释区与参考文献条目
+   用悬挂缩进，续行对齐在编号之后。 */
+
+.prose [role='doc-endnotes'] {
+  margin-block-start: var(--ui-space-xl);
+  padding-block-start: var(--ui-space-md);
+  border-block-start: 1px solid var(--ui-border);
+  font-size: 0.875em;
+  line-height: 1.7;
+  text-align: start;
+}
+
+.prose [role='doc-endnotes'] > ol {
+  margin: 0;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.prose [role='doc-endnotes'] li {
+  padding-block: 0.2em;
+  padding-inline-start: 1.1em;
+  text-indent: -1.1em;
+}
+
+.prose [role='doc-bibliography'] {
+  padding-block-start: var(--ui-space-md);
+  border-block-start: 1px solid var(--ui-border);
+}
+
+.prose [role='doc-bibliography'] > :is(ol, ul) {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+/* 参考文献条目：`[1] 作者. 题名[J]. 刊名, 2024, 12(3): 45-67.` —— 续行对齐在编号后 */
+.prose p[id^='meovo-bib-'] {
+  margin-block: 0.4em;
+  padding-inline-start: 2.4em;
+  text-indent: -2.4em;
+  font-size: 0.9375em;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+  /* 条目里有长网址 —— 两端对齐会把词距撑得七零八落，参考文献一律左对齐 */
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.prose :is([role='doc-noteref'], [role='doc-backlink'], [role='doc-biblioref']) {
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.prose :is([role='doc-noteref'], [role='doc-backlink'], [role='doc-biblioref']):hover {
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+}
+
+.prose [role='doc-noteref'] {
+  margin-inline: 0.1em;
+}
+
+.prose [role='doc-backlink'] {
+  margin-inline-end: 0.4em;
+}
+
+.prose figure:target,
+.prose :is([role='doc-endnotes'] li, sup[id], [id^='meovo-bib-']):target {
+  scroll-margin-block-start: var(--ui-content-offset, 120px);
+  outline: 2px solid var(--ui-border-accent);
+  outline-offset: 0.15em;
+}
+
 .prose img {
   margin-block: var(--ui-space-lg);
   border-radius: var(--ui-radius-md);
+  max-inline-size: 100%;
+  block-size: auto;
 }
 
 /* 点开能放大 —— 指一下就告诉用户可以点 */
@@ -210,22 +289,110 @@ dialog.img-zoom:modal {
   color: var(--ui-text-secondary);
 }
 
+.prose figure {
+  margin-inline: 0;
+  min-inline-size: 0;
+}
+
+.prose figcaption {
+  /* 表题在表上、图题在图下（postprocess 按 figure 里有没有 table 决定），都居中 */
+  margin-block: var(--ui-space-xs);
+  font-size: 0.9375em;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* 题注里的序号（表 1 / 图 1 / 代码清单 1）加粗，标题保持正体 */
+.prose figcaption strong {
+  font-weight: 600;
+}
+
+.prose .typst-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75em;
+  max-inline-size: 26rem;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
+.prose .typst-flow > li {
+  position: relative;
+  padding: var(--ui-space-xs) var(--ui-space-sm);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  line-height: 1.5;
+}
+
+/* 层与层之间的箭头：自下而上一层层叠（DOM 顺序 = 视觉顺序，朗读顺序不反） */
+.prose .typst-flow > li + li::before {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  content: '↑' / '';
+}
+
+.prose-table-scroll,
+.prose math[display='block'] {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.prose math[display='block'] {
+  display: block;
+}
+
+/* ==================== 三线表 ====================
+   学术表格的通行样式：只有顶线、表头下线、底线三条横线，
+   不画竖线、不画行间线、不铺底色；数字用等宽数字，单元格顶端对齐。
+   表格整张摊开跟着正文走 —— 不套纵向滚动框（那样底线看不到，也不像论文里的表）；
+   只在列太宽时横向滚。 */
+
 .prose table {
+  --ui-table-rule: color-mix(in srgb, var(--ui-text) 72%, transparent);
   width: 100%;
-  border-collapse: collapse;
-  font-size: 0.9375rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9375em;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
 }
 
 .prose th,
 .prose td {
-  padding: var(--ui-space-sm) var(--ui-space-md);
-  border-block-end: 1px solid var(--ui-border);
+  min-inline-size: 5.5em;
+  padding: 0.5em 0.75em;
+  overflow-wrap: anywhere;
   text-align: start;
+  vertical-align: top;
+}
+
+/* 顶线：整张表的第一行（有 thead 就是表头第一行，没有就是 tbody 第一行） */
+.prose :is(thead tr:first-child, tbody:first-child tr:first-child) > :is(th, td) {
+  border-block-start: 1.5px solid var(--ui-table-rule);
+}
+
+/* 表头下线：表头最后一行的下沿 */
+.prose thead tr:last-child > :is(th, td) {
+  border-block-end: 1px solid var(--ui-table-rule);
+}
+
+/* 底线：正文最后一行的下沿 */
+.prose tbody tr:last-child > :is(th, td) {
+  border-block-end: 1.5px solid var(--ui-table-rule);
 }
 
 .prose th {
   font-weight: 600;
-  color: var(--ui-text-secondary);
+  color: var(--ui-text);
+}
+
+@media print {
+  .prose-table-scroll {
+    overflow: visible;
+  }
 }
 
 /* 行内代码 —— 代码块里的 <code> 由 .astro-code 接手 */
@@ -248,7 +415,7 @@ dialog.img-zoom:modal {
   overflow: hidden;
 }
 
-.code-block pre.astro-code {
+.prose pre.astro-code {
   margin: 0;
   padding: var(--ui-space-md);
   border-radius: 0;
@@ -261,17 +428,17 @@ dialog.img-zoom:modal {
 }
 
 /* Shiki 给每个 span 也写了变量，得一起切 */
-.code-block pre.astro-code span {
+.prose pre.astro-code span {
   color: var(--shiki-light);
 }
 
 /* 深色模式 —— 浅色那组选择器特异性更低，这里压得住 */
-html.dark .code-block pre.astro-code {
+html.dark .prose pre.astro-code {
   background-color: var(--shiki-dark-bg);
   color: var(--shiki-dark);
 }
 
-html.dark .code-block pre.astro-code span {
+html.dark .prose pre.astro-code span {
   color: var(--shiki-dark);
 }
 

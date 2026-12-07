@@ -3,6 +3,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro'
 import PostRow from '../../components/PostRow.astro'
 import GlassWidget from '../../components/GlassWidget.astro'
 import { t, locales } from '../../i18n'
+import { postText } from '../../lib/post-text'
 import {
   getVisiblePosts,
   resolveItems,
@@ -51,11 +52,11 @@ const seriesEntries = getSeriesEntries(items, locale)
 /**
  * 搜索索引 —— 构建期生成，随页面内联，浏览器端匹配。
  *
- * 静态页不查数据库：正文（markdown 原文）连同标题、摘要一起发给浏览器，
+ * 静态页不查数据库：正文（渲染后的纯文本）连同标题、摘要一起发给浏览器，
  * 命中规则走 frontend/lib/search.ts（切分只有一处，索引与查询共用）。
  * `<` 转义后再内联，免得正文里的标签把 script 标签提前关掉。
  */
-const searchBodies = items.map((item) => item.post.body ?? '')
+const searchBodies = items.map((item) => postText(item.post))
 const searchIndexJson = JSON.stringify(searchBodies).replace(/</g, '\\u003c')
 ---
 

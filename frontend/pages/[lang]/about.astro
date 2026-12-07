@@ -3,10 +3,12 @@ import BaseLayout from '../../layouts/BaseLayout.astro'
 import GlassWidget from '../../components/GlassWidget.astro'
 import Avatar from '../../components/Avatar.astro'
 import LinkAvatar from '../../components/LinkAvatar.astro'
+import ContactEmail from '../../components/ContactEmail.astro'
 import { t, locales } from '../../i18n'
 import { getVisiblePosts, resolveItems } from '../../lib/posts'
 import { projects } from '../../data/projects'
 import { friendLinks } from '../../data/links'
+import { contactDecoder } from '../../data/contact-email'
 import { ATTR } from '../../lib/dom-contract'
 
 export function getStaticPaths() {
@@ -30,9 +32,7 @@ const count = resolveItems(posts, locale).length
           <h1 class="page-title">{t(locale, 'about.title')}</h1>
           <p class="page-intro">{t(locale, 'about.intro')}</p>
           <p class="about-pen-name" data-copy="site.author">{t(locale, 'site.author')}</p>
-          <p class="about-pen-name">
-            <a class="about-email" href={`mailto:${t(locale, 'site.email')}`} data-copy="site.email">{t(locale, 'site.email')}</a>
-          </p>
+          <ContactEmail class="about-email" locale={locale} editable />
         </div>
       </div>
     </GlassWidget>
@@ -134,15 +134,18 @@ const count = resolveItems(posts, locale).length
           <button class="ui-btn ui-btn--primary" type="submit">
             {t(locale, 'links.exchange.submit')}
           </button>
+          <p role="status" hidden>{t(locale, 'contact.failed')}</p>
         </form>
       </div>
     </GlassWidget>
   </div>
+  {contactDecoder && <script is:inline defer data-cfasync="false" src={contactDecoder}></script>}
 </BaseLayout>
 
 <script>
   import { probeAllLinks } from '../../lib/link-status'
   import { buildRequestMailto, requestBody } from '../../lib/link-exchange'
+  import { ATTR } from '../../lib/dom-contract'
   import { t } from '../../i18n'
 
   probeAllLinks()
@@ -152,6 +155,13 @@ const count = resolveItems(posts, locale).length
 
   form?.addEventListener('submit', (event) => {
     event.preventDefault()
+    const status = form.querySelector<HTMLElement>('[role="status"]')!
+    const href = document.querySelector(`[${ATTR.contactEmail}]`)?.getAttribute('href')
+    if (!href?.startsWith('mailto:')) {
+      status.hidden = false
+      return
+    }
+    status.hidden = true
     const data = new FormData(form)
     const request = {
       name: String(data.get('name') ?? '').trim(),
@@ -166,7 +176,7 @@ const count = resolveItems(posts, locale).length
       description: t(locale, 'links.exchange.description'),
     }
     location.href = buildRequestMailto(
-      t(locale, 'site.email'),
+      href.slice('mailto:'.length),
       t(locale, 'links.exchange.subject', { site: request.name }),
       requestBody(request, labels),
     )
@@ -194,13 +204,9 @@ const count = resolveItems(posts, locale).length
     color: var(--ui-text-secondary);
   }
 
-  .about-email {
+  .about-head-text :global(.about-email) {
     color: var(--ui-text-accent);
-    text-decoration: none;
-  }
-
-  .about-email:hover {
-    text-decoration: underline;
+    overflow-wrap: anywhere;
   }
 
   .page-title {

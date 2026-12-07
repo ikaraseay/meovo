@@ -16,7 +16,12 @@ export interface DocumentRecord {
   locale: string
   title: string
   description: string
+  /** markdown 正文（format='markdown' 时是正文；否则是留着的老稿） */
   body: string
+  /** Typst 正文（format='typst' 时是正文） */
+  body_typst: string | null
+  /** 正文格式 —— markdown | typst */
+  format: string
   pub_date: string | null
   updated_date: string | null
   status: string
@@ -69,7 +74,7 @@ export function clientIp(request: Request): string {
 /* ---------------- 文档 ---------------- */
 
 const DOCUMENT_COLUMNS =
-  'id, slug, locale, title, description, body, pub_date, updated_date, status, ' +
+  'id, slug, locale, title, description, body, body_typst, format, pub_date, updated_date, status, ' +
   'category, tags, series_id, series_title, series_order, license, created_at, updated_at, published_at'
 
 export async function listDocuments(): Promise<DocumentRecord[]> {
@@ -107,7 +112,12 @@ export interface DocumentValues {
   locale: string
   title: string
   description: string
+  /** markdown 正文 */
   body: string
+  /** Typst 正文 */
+  bodyTypst: string | null
+  /** 正文格式 —— markdown | typst */
+  format: string
   pub_date: string | null
   updated_date: string | null
   category: string | null
@@ -123,7 +133,7 @@ export async function createDocument(id: string, values: DocumentValues): Promis
   const sql =
     'INSERT INTO documents (' +
     DOCUMENT_COLUMNS +
-    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, NULL)"
+    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, NULL)"
   await env.DB.prepare(sql)
     .bind(
       id,
@@ -132,6 +142,8 @@ export async function createDocument(id: string, values: DocumentValues): Promis
       values.title,
       values.description,
       values.body,
+      values.bodyTypst,
+      values.format,
       values.pub_date,
       values.updated_date,
       values.category,
@@ -161,7 +173,7 @@ export async function updateDocument(
   // 没带令牌时用当前值当期望值 —— 相当于「无条件覆盖」，但仍是原子的。
   const expect = expectedUpdatedAt || (await getDocument(id))?.updated_at || ''
   const sql =
-    'UPDATE documents SET slug = ?, locale = ?, title = ?, description = ?, body = ?, ' +
+    'UPDATE documents SET slug = ?, locale = ?, title = ?, description = ?, body = ?, body_typst = ?, format = ?, ' +
     'pub_date = ?, updated_date = ?, category = ?, tags = ?, series_id = ?, series_title = ?, ' +
     'series_order = ?, license = ?, updated_at = ? WHERE id = ? AND updated_at = ?'
   const result = await env.DB.prepare(sql)
@@ -171,6 +183,8 @@ export async function updateDocument(
       values.title,
       values.description,
       values.body,
+      values.bodyTypst,
+      values.format,
       values.pub_date,
       values.updated_date,
       values.category,
@@ -255,6 +269,12 @@ export interface SettingRecord {
 export async function listSettings(): Promise<SettingRecord[]> {
   const result = await env.DB.prepare('SELECT key, value, updated_at FROM settings').all<SettingRecord>()
   return result.results ?? []
+}
+
+export async function getSetting(key: string): Promise<SettingRecord | null> {
+  return env.DB.prepare('SELECT key, value, updated_at FROM settings WHERE key = ?')
+    .bind(key)
+    .first<SettingRecord>()
 }
 
 /** 覆盖值：只存改过的，跟默认值一样的不落库（重置 = 删行） */

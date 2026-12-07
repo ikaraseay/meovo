@@ -6,6 +6,7 @@
  * 首屏渲染前就定好深浅 —— 否则会闪一下默认浅色。
  */
 import '../styles/global.css'
+import { createHash } from 'node:crypto'
 import { getAbsoluteLocaleUrl } from 'astro:i18n'
 import { t, locales, defaultLocale, stripLocalePrefix, type Locale } from '../i18n'
 import FloatingBar from '../components/FloatingBar.astro'
@@ -93,6 +94,54 @@ const webSiteLd = {
   inLanguage: locales,
   author: { '@type': 'Person', name: authorName },
 }
+
+// 同一份脚本用于首屏输出与 CSP 哈希；Astro 在 </head> 前插入静态页的 CSP。
+const firstPaint = `
+      ;(() => {
+        const prefKeys = ${JSON.stringify(PREFS_KEYS)}
+        const prefClasses = ${JSON.stringify(PREF_CLASSES)}
+        const root = document.documentElement
+        root.classList.add('js')
+
+        const get = (key) => {
+          try {
+            return localStorage.getItem(key)
+          } catch {
+            return null
+          }
+        }
+
+        const stored = get(prefKeys.mode)
+        const mode =
+          stored === 'light' || stored === 'dark'
+            ? stored
+            : window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+        root.classList.toggle('dark', mode === 'dark')
+
+        const rootScale = get(prefKeys.rootScale) || get(prefKeys.legacyScale)
+        const lineHeight = get(prefKeys.proseLh)
+        if (rootScale) root.style.setProperty('--ui-root-scale', rootScale)
+        if (lineHeight) root.style.setProperty('--ui-prose-lh', lineHeight)
+
+        root.classList.toggle(prefClasses.contrastHigh, get(prefKeys.contrast) === 'high')
+        root.classList.toggle(prefClasses.linksAlways, get(prefKeys.links) === 'always')
+        root.classList.toggle(prefClasses.targetsLarge, get(prefKeys.targets) === 'large')
+        root.classList.toggle(prefClasses.focusStrong, get(prefKeys.focus) === 'strong')
+
+        const refract =
+          typeof CSS !== 'undefined' &&
+          CSS.supports('backdrop-filter', 'url(#a)') &&
+          'userAgentData' in navigator
+        root.classList.add(refract ? 'glass-refract' : 'glass-fallback')
+      })()
+`
+if (!Astro.isPrerendered) {
+  Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(firstPaint).digest('base64')}`)
+  Astro.csp?.insertDirective("frame-ancestors 'self'")
+  Astro.response.headers.set('Cache-Control', 'private, no-store, no-transform')
+}
 ---
 
 <!doctype html>
@@ -140,82 +189,10 @@ const webSiteLd = {
 
     <!-- 页面自己往 head 里塞 meta / 结构化数据 -->
     <slot name="head" />
-
-    <!--
-      明暗模式与正文字号 / 行距：必须在首屏渲染前定好，否则会闪一下默认排版。
-      define:vars（隐含 is:inline）—— 这段脚本不进打包产物，原样输出，保证同步执行。
-
-      key 由 preferences 模块注入：内联脚本不能 import 模块，
-      但 key 名只能有一个主人 —— 这里再写死一份的话，
-      改了模块那份首屏会静默回退到默认值（深色闪一下又变回来）。
-    -->
-    <script define:vars={{ prefKeys: PREFS_KEYS, prefClasses: PREF_CLASSES }}>
-      ;(() => {
-        // 有 JS 就挂 .js：桌面卡片在布局完成前先藏起，布局好再淡入（见 global.css）
-        const root = document.documentElement
-        root.classList.add('js')
-
-        const get = (key) => {
-          try {
-            return localStorage.getItem(key)
-          } catch {
-            return null
-          }
-        }
-
-        const stored = get(prefKeys.mode)
-        const mode =
-          stored === 'light' || stored === 'dark'
-            ? stored
-            : window.matchMedia('(prefers-color-scheme: dark)').matches
-              ? 'dark'
-              : 'light'
-        root.classList.toggle('dark', mode === 'dark')
-
-        // 全站字号 / 行距：写在内联样式上，CSS 里只用 var() 读。
-        // 默认值在 styles/tokens.css 的 :root 里，这里只在有偏好时覆盖。
-        // 老的 prose-scale 只作兜底 —— 别把老用户设过的字号弄丢。
-        const rootScale = get(prefKeys.rootScale) || get(prefKeys.legacyScale)
-        const lineHeight = get(prefKeys.proseLh)
-        if (rootScale) root.style.setProperty('--ui-root-scale', rootScale)
-        if (lineHeight) root.style.setProperty('--ui-prose-lh', lineHeight)
-
-        // 对比度 / 下划线 / 点击目标 / 焦点环 —— 有/无用 class
-        root.classList.toggle(prefClasses.contrastHigh, get(prefKeys.contrast) === 'high')
-        root.classList.toggle(prefClasses.linksAlways, get(prefKeys.links) === 'always')
-        root.classList.toggle(prefClasses.targetsLarge, get(prefKeys.targets) === 'large')
-        root.classList.toggle(prefClasses.focusStrong, get(prefKeys.focus) === 'strong')
-      })()
-    </script>
-
-    <!--
-      折射能力：也得在首屏渲染前定好 —— 导航玻璃的折射挂在 <html> 的 class 上，
-      晚一步就会闪一下没有折射的玻璃。
-
-      只有 Chromium 系真渲染 backdrop-filter: url()。Safari / Firefox 解析 url() 没问题、
-      CSS.supports 也返回 true，但渲染时整条 backdrop-filter 会被丢掉（连 blur 一起）——
-      WebKit bug 245510，PR 68614 至今未合并。挂错了整个液态玻璃会消失。
-
-      「是不是 Chromium」看 navigator.userAgentData —— Chromium 专有，Safari / Firefox 没有。
-      注意它**只在安全上下文里暴露**：http 的局域网 IP 上没有，Android WebView 要 119+ 才有。
-      这类环境会落到 .glass-fallback（毛玻璃 + 拟态色散）—— 宁可漏判（少一层折射），
-      不可误判（Safari 里整个玻璃消失）。
-
-      引擎判据只有这一份 —— 内联脚本不能 import 模块，所以判完把结果写进 <html> 的 class；
-      frontend/lib/liquid-glass.ts 的 canRefract() 只读这个 class。
-    -->
-    <script is:inline>
-      ;(() => {
-        const refract =
-          typeof CSS !== 'undefined' &&
-          CSS.supports('backdrop-filter', 'url(#a)') &&
-          'userAgentData' in navigator
-        document.documentElement.classList.add(refract ? 'glass-refract' : 'glass-fallback')
-      })()
-    </script>
   </head>
 
   <body>
+    <script is:inline set:html={firstPaint} />
     <div class="ui-aurora" aria-hidden="true">
       <span class="ui-aurora__blob"></span>
       <span class="ui-aurora__blob"></span>

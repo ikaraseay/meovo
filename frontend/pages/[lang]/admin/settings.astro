@@ -113,7 +113,7 @@ const locale = (Astro.params.lang as Locale) ?? 'zh'
 <script>
   import { interpolate, t } from '../../../i18n'
   import { api, errorText } from '../../../../backend/lib/admin/client'
-  import { ATTR } from '../../../lib/dom-contract'
+  import { ATTR, CLASS } from '../../../lib/dom-contract'
   import { previewClickAction, previewOffset, previewScale } from '../../../lib/admin-preview.ts'
   import { FOOTER_HEIGHT_KEY, MAX_FOOTER_HEIGHT, parseFooterMinHeight } from '../../../lib/footer-height.ts'
 
@@ -608,16 +608,21 @@ const locale = (Astro.params.lang as Locale) ?? 'zh'
       const entry = entries.find((item) => item.key === key)
       if (!entry) continue
       const raw = current(entry)[locale === 'en' ? 'en' : 'zh']
+      if (key === 'site.email') {
+        if (element.matches('a')) {
+          const link = element as HTMLAnchorElement
+          link.textContent = raw
+          link.href = 'mailto:' + encodeURI(raw)
+          link.hidden = !raw
+        }
+        continue
+      }
       const value = interpolate(raw, {
         year: String(new Date().getFullYear()),
         name: valueOf('site.author'),
       })
       if (key === 'footer.custom') element.innerHTML = value
       else element.textContent = value
-      // 邮箱的链接也得跟着改
-      if (element instanceof HTMLAnchorElement && element.getAttribute('href')?.startsWith('mailto:')) {
-        element.setAttribute('href', 'mailto:' + raw)
-      }
     }
     applyIcpPreview(doc)
   }
@@ -685,12 +690,7 @@ const locale = (Astro.params.lang as Locale) ?? 'zh'
   function bindPreview(): void {
     const doc = previewFrame?.contentDocument
     if (!doc?.head) return
-    // 可点的提示只能注入 iframe 里 —— 外层样式管不到别的 document
-    const hint = doc.createElement('style')
-    hint.textContent =
-      '[' + ATTR.copy + ']{cursor:pointer}' +
-      '[' + ATTR.copy + ']:hover{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}'
-    doc.head.appendChild(hint)
+    doc.documentElement.classList.add(CLASS.copyPreview)
     doc.addEventListener('click', (event) => {
       const target = event.target as Element | null
       const action = previewClickAction({

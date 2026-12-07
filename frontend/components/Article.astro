@@ -20,6 +20,7 @@ import {
   readingTime,
   type Post,
 } from '../lib/posts'
+import { postText } from '../lib/post-text'
 import { tocGroups, tocHeadings, type Heading } from '../lib/content-queries'
 import {
   postPath,
@@ -54,7 +55,7 @@ const tocItems = tocHeadings(headings)
 const groups = tocGroups(tocItems)
 
 /** 阅读时间按**内容语言**算，不是按 URL 上的语言 */
-const minutes = readingTime(post.body ?? '', getPostLocale(post))
+const minutes = readingTime(postText(post, { excludeCode: true }), getPostLocale(post))
 
 /**
  * 协议按**翻译组**取 —— 同一篇文章的中英文版本得挂同一个协议。
@@ -479,6 +480,7 @@ const licensePost = variants.find((v) => getPostLocale(v) === defaultLocale) ?? 
 
   // 带 #锚点进来的 —— 等浏览器的原生跳转落地后补一次（它不知道悬浮栏占多高）
   window.addEventListener('load', () => requestAnimationFrame(fixHashTarget))
+  window.addEventListener('hashchange', fixHashTarget)
 
   /* ---------- 代码块：语言标签 + 复制按钮 ---------- */
 

@@ -32,19 +32,8 @@ export async function getVisiblePosts(): Promise<Post[]> {
   // 动态 import：这个 module 里的纯函数要被 Node 测试直接 import，
   // 不能因为顶层的 `astro:content` 在 Node 里解析不了而连坐。
   const { getCollection } = await import('astro:content')
-  const handwritten = await getCollection('blog')
-  const generated = await (generatedPosts ??= getCollection('blogGenerated'))
-
-  // 同 (locale, slug) 以手写版本为准 —— 后台导出的跳过，不覆盖作者手写的东西
-  const handwrittenKeys = new Set(
-    handwritten.map((post) => getPostLocale(post) + ':' + getPostSlug(post)),
-  )
-  const posts: Post[] = [
-    ...handwritten,
-    ...generated.filter(
-      (post) => !handwrittenKeys.has(getPostLocale(post) + ':' + getPostSlug(post)),
-    ),
-  ]
+  // 手写的与后台导出的都在 blog 这一个集合里（loader 按目录顺序合并，手写的优先）
+  const posts = await (import.meta.env.DEV ? getCollection('blog') : (generatedPosts ??= getCollection('blog')))
 
   const visible = import.meta.env.DEV ? posts : posts.filter((post) => isPublished(post))
   return sortByDateDesc(visible)

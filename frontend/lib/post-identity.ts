@@ -7,10 +7,9 @@ import type { CollectionEntry } from 'astro:content'
 import { defaultLocale, type Locale } from '../i18n/index.ts'
 
 /**
- * 一篇文章 —— 手写的（blog）与后台导出的（blogGenerated）两个集合。
- * 两个集合的 frontmatter 一样，所以对上层是同一种东西。
+ * 一篇文章 —— 集合 blog 里的一条（手写的与后台导出的都在这个集合里）。
  */
-export type Post = CollectionEntry<'blog'> | CollectionEntry<'blogGenerated'>
+export type Post = CollectionEntry<'blog'>
 
 /**
  * entry.id 形如 `zh/hello-world` —— 第一段是语言，其余是 slug。

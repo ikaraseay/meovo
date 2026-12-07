@@ -1,19 +1,22 @@
 import { defineCollection } from 'astro:content'
 import { z } from 'astro/zod'
-import { glob } from 'astro/loaders'
 import { LICENSE_IDS } from './lib/licenses.ts'
 import { SLUG_PATTERN } from './lib/slug.ts'
 import { TAG_PATTERN } from './lib/tag.ts'
+import { typstLoader } from './lib/typst/loader.ts'
 
 /**
  * 博客文章集合。
  *
- * 目录即语言：`frontend/content/blog/<locale>/<slug>.md(x)`
+ * 目录即语言：`frontend/content/blog/<locale>/<slug>.typ`
  * entry.id 形如 `zh/hello-world`，第一段是语言，其余是 slug。
  *
  * **约定**：同一个翻译组里的不同语言版本，**文件名必须一致**。
- * `zh/hello-world.md` 与 `en/hello-world.md` 互为翻译；
- * 只写 `zh/hello-world.md` 的话，英文站会自动显示中文原文并标注「暂无英文版」。
+ * `zh/hello-world.typ` 与 `en/hello-world.typ` 互为翻译；
+ * 只写 `zh/hello-world.typ` 的话，英文站会自动显示中文原文并标注「暂无英文版」。
+ *
+ * 两个目录都在这个集合里：手写的 `blog/` 与后台导出的 `generated/`。
+ * 同名时手写的优先（loader 按 bases 的顺序来）。
  */
 
 /** frontmatter —— 手写与后台导出的两个集合共用一份 */
@@ -53,28 +56,12 @@ const postSchema = z.object({
 })
 
 const blog = defineCollection({
-  loader: glob({
-    pattern: '**/*.{md,mdx}',
-    base: './frontend/content/blog',
-    // 文章多了以后不必在构建期把所有正文都渲染出来，用到哪篇渲染哪篇
-    deferRender: true,
+  // Typst 源文件在构建期编译成 HTML —— loader 顺带把标题目录收上来，
+  // 目录卡与关系图谱读的就是它（与 markdown 集合同一种形状）。
+  loader: typstLoader({
+    bases: ['./frontend/content/blog', './frontend/content/generated'],
   }),
   schema: postSchema,
 })
 
-/**
- * 后台发布的文章 —— 构建期由 backend/scripts/export-d1-posts.mjs 导到这里。
- *
- * 目录跟手写的 blog/ 分开：导出会重建整个目录，绝不碰作者手写的文件。
- * 目录即语言这条约定不变 —— entry.id 仍是 `zh/<slug>` 的形态。
- */
-const blogGenerated = defineCollection({
-  loader: glob({
-    pattern: '**/*.{md,mdx}',
-    base: './frontend/content/generated',
-    deferRender: true,
-  }),
-  schema: postSchema,
-})
-
-export const collections = { blog, blogGenerated }
+export const collections = { blog }

@@ -132,7 +132,7 @@ export function snapBoundary(
 /** 这些子树里的文字不参与断句（代码 / 按键 / 悬停显示 / 无障碍隐藏） */
 const EXCLUDED = 'code, kbd, samp, .' + CLASS.spoiler + ', [aria-hidden="true"]'
 /** 含这些的段落不折 —— 图 / 视频折起来就把内容藏没了 */
-const MEDIA = 'img, video, iframe, audio, canvas, svg, object, embed'
+const MEDIA = 'img, video, iframe, audio, canvas, svg, object, embed, math'
 /** 切 split 后可能留下的空行内壳 —— 清掉免得空链接键盘 tab 得进去却看不见 */
 const EMPTY_INLINE = 'a, span, strong, em, b, i, u, s, code, kbd, samp, mark, small, sub, sup'
 /** 展开 / 收起箭头（可信常量，不是用户内容） */

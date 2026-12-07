@@ -1,14 +1,24 @@
-# Cloudflare Pages 缓存策略 —— CF 解析这个文件，不把它当静态资源发出去。
+# Cloudflare Workers 静态资源缓存策略。
 # 命中多条规则时所有 header 都会生效，同名 header 的值会用逗号拼起来，
 # 所以 Cache-Control 每条路径只写一次，不做「通配一层 + 精确一层」两层覆盖。
 #
-# HTML 不写在这里：Pages 默认给所有静态资源发
-#   Cache-Control: public, max-age=0, must-revalidate
-# 每次回源校验，新部署立刻生效 —— 正是我们要的。
+# 公开 HTML 允许 Cloudflare 在边缘注入机器人检测。
+
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*/
+  Cache-Control: public, max-age=0, must-revalidate
+
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
 
 # 构建产物带内容哈希，文件名变了就是新文件：永久缓存
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
+
+/_astro/web-worker-*
+  Cross-Origin-Embedder-Policy: require-corp
 
 # pages.dev 是临时地址（生产域名以后再挂），别让搜索引擎收录它 ——
 # 否则域名一上线就是两份同样的内容。:project 是项目名占位符，:version 是预览部署的哈希。
@@ -20,6 +30,9 @@ https://:version.:project.pages.dev/*
   X-Robots-Tag: noindex
 
 # 不带哈希的固定资源：一周
+/favicon.ico
+  Cache-Control: public, max-age=604800
+
 /favicon.svg
   Cache-Control: public, max-age=604800
 

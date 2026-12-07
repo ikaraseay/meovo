@@ -49,6 +49,49 @@ export const EDITOR_TOOLS: EditorTool[] = [
   { label: '▦', title: 'admin.editor.table', kind: 'table' },
 ]
 
+const typstMarkup: Record<string, Partial<EditorTool>> = {
+  bold: { before: '*', after: '*' },
+  italic: { before: '_', after: '_' },
+  strikethrough: { before: '#strike[', after: ']' },
+  underline: { before: '#html.elem("u")[', after: ']' },
+  hoverReveal: { before: '#html.elem("span", attrs: (class: "spoiler"))[', after: ']' },
+  heading: { prefix: '= ' },
+  quote: { prefix: undefined, before: '\n\n#quote(block: true)[', after: ']\n\n' },
+  orderedList: { prefix: '+ ' },
+}
+
+export const TYPST_EDITOR_TOOLS = EDITOR_TOOLS.map((tool) => ({
+  ...tool,
+  ...typstMarkup[tool.title.split('.').at(-1) ?? ''],
+}))
+
+export function typstImage(url: string, alt: string): string {
+  return `#image(${JSON.stringify(url)}, alt: ${JSON.stringify(alt)})`
+}
+
+export function insertTypstLink(
+  value: string,
+  start: number,
+  end: number,
+  url: string,
+  image: boolean,
+): EditResult {
+  if (!image) return wrapSelection(value, start, end, `#link(${JSON.stringify(url)})[`, ']')
+  const alt = JSON.stringify(value.slice(start, end)).slice(1, -1)
+  const before = `#image(${JSON.stringify(url)}, alt: "`
+  return {
+    value: value.slice(0, start) + before + alt + '")' + value.slice(end),
+    start: start + before.length,
+    end: start + before.length + alt.length,
+  }
+}
+
+export function insertTypstTable(value: string, start: number, end: number): EditResult {
+  const before = '\n\n#table(\n  columns: 3,\n  table.header(['
+  const after = '], [], []),\n  [], [], [],\n)\n\n'
+  return wrapSelection(value, start, end, before, after)
+}
+
 /** 改完之后的正文与新选区 */
 export interface EditResult {
   value: string

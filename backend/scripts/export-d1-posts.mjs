@@ -3,7 +3,7 @@
  * 构建期导出 —— 把后台已发布的文档导成 markdown。
  * ---------------------------------------------------------
  * 后台写 D1，站点是静态的：这一段是两者之间唯一的桥。
- * 导出的文件落在 frontend/content/generated/<locale>/<slug>.md，
+ * 导出的文件落在 frontend/content/generated/<locale>/<slug>.typ，
  * 内容集合照常收 —— 于是 sitemap / RSS / 搜索索引 / SEO 校验一行都不用改。
  *
  * 凭证走环境变量：本地读仓库根的 config.env，CI 用 secret 注入
@@ -23,8 +23,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { summarizeAll } from './ai-summary.mjs'
-import { fileNameFor, renderMarkdownFile } from '../lib/admin/post-export.ts'
+import { fileNameFor, renderTypstFile, typstSourceFor } from '../lib/admin/post-export.ts'
 import { createQuery, readD1Config, sqlText } from './d1-query.mjs'
+import { compileTypst, disposeTypstCompiler } from '../../frontend/lib/typst/compile.ts'
+import siteConfig from '../../config/site.json' with { type: 'json' }
+import { obfuscateContact } from './obfuscate-contact.mjs'
 
 /** 仓库根 —— 脚本在 backend/scripts/ 下，根要往上两级 */
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
@@ -40,6 +43,7 @@ const PROJECTS_FILE = join(ROOT, 'frontend/data/projects.ts')
 const SUMMARIES_FILE = join(ROOT, 'frontend/data/article-summaries.ts')
 /** 友链 —— 关于页那张卡片（内容在 D1，构建期导出成静态数据） */
 const LINKS_FILE = join(ROOT, 'frontend/data/links.ts')
+const CONTACT_FILE = join(ROOT, 'frontend/data/contact-email.ts')
 
 /**
  * 生成的数据目录不在 git 里（projects.ts / links.ts / article-summaries.ts 都 gitignored）——
@@ -61,6 +65,7 @@ try {
 const useLocal = process.argv.includes('--local')
 /** --ensure：只保证生成物存在（缺了就写空壳），不查库 —— 给 dev / test / check 用 */
 const ensureOnly = process.argv.includes('--ensure')
+const protectContact = process.argv.includes('--protect-contact')
 
 const token = process.env.CLOUDFLARE_API_TOKEN
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID
@@ -113,14 +118,19 @@ if (ensureOnly) {
   if (!existsSync(PROJECTS_FILE)) writeProjects([])
   if (!existsSync(SUMMARIES_FILE)) writeSummariesFile({})
   if (!existsSync(LINKS_FILE)) writeLinksFile([])
+  if (!existsSync(CONTACT_FILE)) writeContactFile({ links: {}, decoder: null })
   process.exit(0)
 }
 
 let rows = []
 try {
-  rows = await query(
-    "SELECT " + COLUMNS + " FROM documents WHERE status = 'published' ORDER BY pub_date DESC",
-  )
+  const published = " FROM documents WHERE status = 'published' ORDER BY pub_date DESC"
+  try {
+    rows = await query("SELECT " + COLUMNS + ", body_typst, format" + published)
+  } catch (error) {
+    if (!/no such column:\s*(body_typst|format)\b/i.test(error.message)) throw error
+    rows = await query("SELECT " + COLUMNS + published)
+  }
 } catch (error) {
   // 既没 token、wrangler 也没登录（检查流水线就是这样）—— 别崩，按「没有后台文章」处理
   const message = '拉不到 D1：' + error.message
@@ -132,6 +142,10 @@ try {
   writeOverrides({})
   writeProjects([])
   if (!existsSync(LINKS_FILE)) writeLinksFile([])
+  if (protectContact) {
+    writeContactFile({ links: {}, decoder: null })
+    if (process.env.SITE_URL) throw new Error('[contact] D1 settings are required for the deployment build')
+  }
   process.exit(0)
 }
 
@@ -169,7 +183,11 @@ function cleanOutput() {
   for (const entry of readdirSync(OUT_DIR, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       rmSync(join(OUT_DIR, entry.name), { recursive: true, force: true })
-    } else if (entry.name.endsWith('.md') || entry.name.endsWith('.mdx')) {
+    } else if (
+      entry.name.endsWith('.md') ||
+      entry.name.endsWith('.mdx') ||
+      entry.name.endsWith('.typ')
+    ) {
       rmSync(join(OUT_DIR, entry.name), { force: true })
     }
   }
@@ -183,8 +201,10 @@ function handwrittenIds() {
     if (!locale.isDirectory()) continue
     for (const file of readdirSync(join(HANDWRITTEN_DIR, locale.name), { withFileTypes: true })) {
       if (!file.isFile()) continue
-      if (!file.name.endsWith('.md') && !file.name.endsWith('.mdx')) continue
-      ids.add(locale.name + '/' + file.name.replace(/\.mdx?$/, ''))
+      if (!file.name.endsWith('.md') && !file.name.endsWith('.mdx') && !file.name.endsWith('.typ')) {
+        continue
+      }
+      ids.add(locale.name + '/' + file.name.replace(/\.(mdx?|typ)$/, ''))
     }
   }
   return ids
@@ -208,7 +228,10 @@ for (const row of rows) {
   }
   const dir = join(OUT_DIR, row.locale)
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, fileNameFor(row)), renderMarkdownFile(row), 'utf8')
+  writeFileSync(join(dir, fileNameFor(row)), renderTypstFile(row), 'utf8')
+  if (row.body && row.license !== 'all-rights') {
+    writeFileSync(join(dir, row.slug + '.md'), row.body, 'utf8')
+  }
   written.push(row.locale + '/' + row.slug)
   entries.push({ slug: row.slug, locale: row.locale, updated_at: row.updated_at })
 }
@@ -226,6 +249,7 @@ for (const item of written) {
  * check / test 会找不到模块。
  */
 function writeOverrides(entries) {
+  const publicEntries = Object.fromEntries(Object.entries(entries).filter(([key]) => key !== 'site.email'))
   writeFileSync(
     OVERRIDES,
     `/**
@@ -234,8 +258,17 @@ function writeOverrides(entries) {
  * 由 backend/scripts/export-d1-posts.mjs 在构建前写入（内容 = D1 的 settings 表）。
  * 空表 = 全站用语言包里的默认值。
  */
-export const overrides: Record<string, { zh?: string; en?: string }> = ${JSON.stringify(entries, null, 2)}
+export const overrides: Record<string, { zh?: string; en?: string }> = ${JSON.stringify(publicEntries, null, 2)}
 `,
+    'utf8',
+  )
+}
+
+function writeContactFile({ links, decoder }) {
+  writeFileSync(
+    CONTACT_FILE,
+    `export const contactLinks: Record<string, { href: string; text: string } | undefined> = ${JSON.stringify(links)}\n` +
+      `export const contactDecoder: string | null = ${JSON.stringify(decoder)}\n`,
     'utf8',
   )
 }
@@ -284,6 +317,9 @@ let settingRows = []
 try {
   settingRows = await query('SELECT key, value FROM settings')
 } catch {
+  if (protectContact && (exportRequired || process.env.SITE_URL)) {
+    throw new Error('[contact] Could not read D1 settings')
+  }
   // settings 表还没有（迁移没跑）—— 不该因此拦住整次导出
   console.warn('[export] settings 表不存在，跳过文案覆盖（跑一次 d1 migrations apply）')
 }
@@ -302,6 +338,22 @@ for (const row of settingRows) {
   }
 }
 writeOverrides(overrides)
+
+if (protectContact) {
+  writeContactFile({ links: {}, decoder: null })
+  const settings = overrides['site.email'] ?? siteConfig['site.email']
+  const addresses = Object.fromEntries(
+    ['zh', 'en'].map((locale) => [locale, (settings[locale] || settings.zh || '').trim()])
+      .filter(([, address]) => address),
+  )
+  const { EMAIL_OBFUSCATION_ORIGIN: origin, EMAIL_OBFUSCATION_BUCKET: bucket, EMAIL_OBFUSCATION_KEY: key } = process.env
+  if (Object.keys(addresses).length && (origin || bucket || key || exportRequired || process.env.SITE_URL)) {
+    if (!origin || !bucket || !key || !token || !accountId) {
+      throw new Error('[contact] Configure the protected Cloudflare R2 origin and build credentials')
+    }
+    writeContactFile(await obfuscateContact(addresses, { accountId, token, bucket, origin, key }))
+  }
+}
 
 /* ---- 项目与友链：先拉数据，本地再同步进本地 D1 ---- */
 
@@ -517,12 +569,25 @@ async function generateSummaries() {
     return
   }
 
+  // Typst 文章的段落要从**编译产物**里取（口径与运行时一致）——
+  // 这里编一遍，构建期内容集合还会再编一次（各编各的，互不依赖）
+  const compiled = new Map()
+  try {
+    for (const row of rows) {
+      const { html } = await compileTypst(typstSourceFor(row), { mainFileName: row.slug + '.typ' })
+      compiled.set(row.locale + '/' + row.slug, html)
+    }
+  } finally {
+    await disposeTypstCompiler()
+  }
+
   const summaries = await summarizeAll(
     rows.map((row) => ({
       slug: row.slug,
       locale: row.locale,
       body: row.body,
       updated_at: row.updated_at,
+      typstHtml: compiled.get(row.locale + '/' + row.slug),
     })),
     { token, accountId, query },
   )

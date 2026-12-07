@@ -3,6 +3,7 @@ import { defineConfig } from 'astro/config'
 import mdx from '@astrojs/mdx'
 import preact from '@astrojs/preact'
 import cloudflare from '@astrojs/cloudflare'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 
 export default defineConfig({
   // 站点根地址 —— canonical / hreflang / sitemap / RSS / OG 全靠它拼绝对地址
@@ -13,6 +14,25 @@ export default defineConfig({
   // cloudflare/ 是部署配置（wrangler + 静态资源）。
   srcDir: './frontend',
   publicDir: './cloudflare/public',
+  build: { inlineStylesheets: 'never' },
+
+  security: {
+    csp: {
+      directives: [
+        "default-src 'self'",
+        "base-uri 'none'",
+        "object-src 'none'",
+        "form-action 'self'",
+        "img-src 'self' https: data: blob:",
+      ],
+      scriptDirective: {
+        resources: [{ resource: "'none'", kind: 'attribute' }],
+      },
+      styleDirective: {
+        resources: [{ resource: "'unsafe-inline'", kind: 'attribute' }],
+      },
+    },
+  },
 
   // on-demand 路由（后台接口、图片）要一个服务端运行时；
   // wrangler 配置搬到 cloudflare/ 了，得告诉适配器去哪儿找
@@ -24,6 +44,20 @@ export default defineConfig({
   }),
 
   integrations: [
+    {
+      name: 'cloudflare-static-html-policy',
+      hooks: {
+        'astro:build:done': async ({ dir }) => {
+          for (const path of await readdir(dir, { recursive: true })) {
+            if (!path.endsWith('.html')) continue
+            const file = new URL(path, dir)
+            const html = await readFile(file, 'utf8')
+            const publicHtml = html.replace(/<meta http-equiv="content-security-policy"[^>]*>/i, '')
+            if (html !== publicHtml) await writeFile(file, publicHtml)
+          }
+        },
+      },
+    },
     // MDX：在 Markdown 之外允许写 JSX 组件
     mdx(),
     // Preact：给 Hero 流体光标这类交互提供岛屿（client:visible）

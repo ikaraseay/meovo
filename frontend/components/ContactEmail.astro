@@ -1,0 +1,23 @@
+---
+import { t, type Locale } from '../i18n'
+import { contactLinks } from '../data/contact-email'
+
+interface Props {
+  locale: Locale
+  class?: string
+  editable?: boolean
+}
+
+const { locale, class: className, editable } = Astro.props
+const email = contactLinks[locale]
+---
+
+<a
+  class={className}
+  href={email?.href}
+  data-contact-email={locale}
+  data-copy={editable ? 'site.email' : undefined}
+  hidden={!email}
+>
+  {email && <span class="__cf_email__" data-cfemail={email.text}>{t(locale, 'contact.protected')}</span>}
+</a>

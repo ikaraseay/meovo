@@ -18,6 +18,7 @@ import {
   type PostItem,
 } from '../../../lib/posts'
 import { ogImageUrl, postRoute } from '../../../lib/urls'
+import { postText } from '../../../lib/post-text'
 
 export async function getStaticPaths() {
   const posts = await getVisiblePosts()
@@ -85,6 +86,8 @@ const canonical = getAbsoluteLocaleUrl(
 
 /** OG 图 —— 全站共用一张静态品牌图 */
 const ogImage = ogImageUrl(Astro.site ?? Astro.url)
+const description = post.data.description.trim() || Array.from(postText(post, { excludeCode: true }))
+  .slice(0, 160).join('').trim() || post.data.title
 
 /**
  * 文章级结构化数据。
@@ -94,7 +97,7 @@ const blogPostingLd = {
   '@context': 'https://schema.org',
   '@type': 'BlogPosting',
   headline: post.data.title,
-  description: post.data.description,
+  description,
   datePublished: post.data.pubDate.toISOString(),
   dateModified: (post.data.updatedDate ?? post.data.pubDate).toISOString(),
   inLanguage: contentLocale,
@@ -117,7 +120,7 @@ const blogPostingLd = {
   noindex={isFallback}
   ogType="article"
   title={post.data.title}
-  description={post.data.description}
+  description={description}
   wide
 >
   <Fragment slot="head">

@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro'
 import { getVisiblePosts, groupByTranslation, getPostSlug, getPostLocale, postPath, getAllTags, getAllCategories, getAllSeries, tagPath, categoryPath, seriesPath } from '../lib/posts'
 import { locales, defaultLocale } from '../i18n'
+import { postText } from '../lib/post-text'
 
 export const prerender = true
 
@@ -108,7 +109,8 @@ export const GET: APIRoute = async ({ site }) => {
     const pubDate = post.data.pubDate ? new Date(post.data.pubDate).toISOString() : ''
     const updatedDate = post.data.updatedDate ? new Date(post.data.updatedDate).toISOString() : ''
     const url = new URL(postPath(locale, slug), base).href
-    const body = post.body ?? ''
+    // 正文是 Typst 源码 —— 给大模型看的是渲染后的纯文本
+    const body = postText(post)
 
     lines.push(`### ${title}`)
     lines.push('')

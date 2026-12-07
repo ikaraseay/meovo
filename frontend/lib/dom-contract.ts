@@ -55,8 +55,13 @@ export const CLASS = {
   adminFlash: 'admin-flash',
   /** 后台：提示条里的错误态 */
   adminFlashError: 'admin-flash--error',
+  copyPreview: 'copy-preview',
   /** 正文排版容器 */
   prose: 'prose',
+  /** 正文表格的横向滚动区（Typst 的 #table 落成 <table> 后由后处理套上） */
+  proseTableScroll: 'prose-table-scroll',
+  /** Typst 原生图里的层序列表（Mermaid 的单链有向图转过来的） */
+  typstFlow: 'typst-flow',
   /** 绕排：正文的一行（宽度与偏移由脚本写成内联样式） */
   proseLine: 'prose-line',
   /** 绕排：一行里的一截走廊 —— 卡片在中间时左右各一截 */
@@ -105,6 +110,7 @@ export const CLASS = {
 
 /** data 属性名 */
 export const ATTR = {
+  contactEmail: 'data-contact-email',
   /** 玻璃桌面容器 */
   desk: 'data-desk',
   /** 桌面：正文留在文档流 */

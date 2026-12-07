@@ -17,6 +17,7 @@
  */
 
 import { foldKey } from '../../frontend/lib/text-fold-key.ts'
+import { extractProseParagraphs } from '../../frontend/lib/prose-paragraphs.ts'
 import { sqlText } from './d1-query.mjs'
 
 /** Cloudflare Workers AI 端点 */
@@ -289,7 +290,11 @@ export async function writeCache(query, key, entry) {
  */
 export async function summarizePost(post, { token, accountId, cache, query }) {
   const key = `${post.locale}/${post.slug}`
-  const paragraphs = extractParagraphs(post.body)
+  // Typst 文章的段落从**编译产物**里取 —— 口径与运行时（.prose 的直系 p）一致；
+  // 还是 markdown 的老稿走 markdown 解析
+  const paragraphs = post.typstHtml
+    ? extractProseParagraphs(post.typstHtml, foldKey)
+    : extractParagraphs(post.body)
   if (paragraphs.length === 0) return null
 
   const summaries = {}

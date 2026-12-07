@@ -45,13 +45,39 @@ const faviconUrl = link.avatar || (domain ? `https://www.google.com/s2/favicons?
       alt={link.name}
       loading="lazy"
       decoding="async"
-      onerror={`this.style.display='none'; this.nextElementSibling.style.display='flex';`}
     />
   ) : null}
   <span class="link-avatar__fallback" style={faviconUrl ? 'display:none' : ''}>
     {initial}
   </span>
 </div>
+
+<script>
+  // 头像加载失败 → 降级到文字头像。
+  // ⚠️ 不能写成内联 `onerror`：CSP 的 `script-src-attr 'none'` 会把它拦掉
+  //（控制台报错，兜底也不生效）。`error` 事件不冒泡，所以用捕获阶段监听；
+  // 脚本是 defer 的，监听挂上之前就失败过的图要补扫一遍。
+  const degrade = (image: HTMLImageElement) => {
+    image.style.display = 'none'
+    const fallback = image.nextElementSibling
+    if (fallback instanceof HTMLElement) fallback.style.display = 'flex'
+  }
+
+  document.addEventListener(
+    'error',
+    (event) => {
+      const target = event.target
+      if (target instanceof HTMLImageElement && target.classList.contains('link-avatar__img')) {
+        degrade(target)
+      }
+    },
+    true,
+  )
+
+  for (const image of document.querySelectorAll<HTMLImageElement>('img.link-avatar__img')) {
+    if (image.complete && image.naturalWidth === 0) degrade(image)
+  }
+</script>
 
 <style>
   .link-avatar {
