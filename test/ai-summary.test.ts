@@ -5,6 +5,7 @@ import {
   extractParagraphs,
   parseSummary,
   readCache,
+  summarizePost,
   validateSummary,
   writeCache,
 } from '../backend/scripts/ai-summary.mjs'
@@ -67,6 +68,24 @@ test('摘要缓存：从 D1 读回来还是那批要点', async () => {
   })
   assert.equal(cache.get('zh/a')?.updated_at, '2026-01-01')
   assert.deepEqual(cache.get('zh/a')?.summaries, { k1: { takeaway: '要点一', reason: '理由一' } })
+})
+
+test('复用缓存时只输出当前可折叠段落的要点', async () => {
+  const updated_at = '2026-01-01'
+  const body = { takeaway: '正文要点', reason: '正文理由' }
+  const summaries = {
+    [foldKey('作者摘要。')]: { takeaway: '旧摘要要点', reason: '旧摘要理由' },
+    [foldKey('正文。')]: body,
+  }
+  const cache = await readCache(async () => [
+    { key: 'zh/a', version: 3, updated_at, summaries: JSON.stringify(summaries) },
+  ])
+  assert.deepEqual(await summarizePost({
+    slug: 'a', locale: 'zh', updated_at,
+    typstHtml: '<section lang="zh"><p>作者摘要。</p></section><p>正文。</p>',
+  }, { cache, token: undefined, accountId: undefined, query: undefined }), {
+    [foldKey('正文。')]: body,
+  })
 })
 
 test('摘要缓存：一行脏数据只丢那一行', async () => {

@@ -62,6 +62,8 @@ export const CLASS = {
   proseTableScroll: 'prose-table-scroll',
   /** Typst 原生图里的层序列表（Mermaid 的单链有向图转过来的） */
   typstFlow: 'typst-flow',
+  typstAbstract: 'typst-abstract',
+  typstAbstractKeywords: 'typst-abstract-keywords',
   /** 绕排：正文的一行（宽度与偏移由脚本写成内联样式） */
   proseLine: 'prose-line',
   /** 绕排：一行里的一截走廊 —— 卡片在中间时左右各一截 */

@@ -57,6 +57,29 @@
   font-size: 1.05em;
 }
 
+.prose > .typst-abstract {
+  padding-inline: var(--ui-space-md);
+  border-inline-start: 1px solid var(--ui-border);
+  text-align: start;
+}
+
+.prose > .typst-abstract + .typst-abstract {
+  margin-block-start: var(--ui-space-lg);
+}
+
+.typst-abstract > :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.125em;
+  scroll-margin-block-start: var(--ui-content-offset, 120px);
+}
+
+.typst-abstract > * + * {
+  margin-block-start: var(--ui-space-sm);
+}
+
+.typst-abstract > .typst-abstract-keywords {
+  font-size: 0.9375em;
+}
+
 .prose ul,
 .prose ol {
   padding-inline-start: 1.5em;

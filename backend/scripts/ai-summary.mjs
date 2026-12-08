@@ -301,7 +301,9 @@ export async function summarizePost(post, { token, accountId, cache, query }) {
   const cached = cache.get(key)
   // 文章没变 —— 已经有的段落摘要直接复用
   if (cached && cached.version === CACHE_VERSION && cached.updated_at === post.updated_at) {
-    Object.assign(summaries, cached.summaries)
+    for (const { key } of paragraphs) {
+      if (Object.hasOwn(cached.summaries, key)) summaries[key] = cached.summaries[key]
+    }
   }
 
   const todo = paragraphs.filter((para) => !(para.key in summaries))

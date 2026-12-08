@@ -81,7 +81,7 @@ export function typstLoader(options: TypstLoaderOptions): Loader {
                     return undefined
                   })
                 : undefined
-              const digest = generateDigest({ raw, file, legacyMarkdown, renderVersion: 8 })
+              const digest = generateDigest({ raw, file, legacyMarkdown, renderVersion: 9 })
               if (store.get(id)?.digest === digest) continue
 
               const { fields, body } = parseTypstFrontmatter(raw)

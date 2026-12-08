@@ -2,11 +2,62 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fromHtml } from 'hast-util-from-html'
 import { toText } from 'hast-util-to-text'
+import { postDescription } from '../frontend/lib/post-text.ts'
+import type { Post } from '../frontend/lib/post-identity.ts'
+import { extractProseParagraphs } from '../frontend/lib/prose-paragraphs.ts'
+import { foldKey } from '../frontend/lib/text-fold-key.ts'
 import { compileTypst, disposeTypstCompiler } from '../frontend/lib/typst/compile.ts'
 import { markdownToTypst } from '../frontend/lib/typst/from-markdown.ts'
 import { parseTypstFrontmatter } from '../frontend/lib/typst/frontmatter.ts'
 import { upgradeNativeContent } from '../frontend/lib/typst/native-content.ts'
 import { moveAsideNotesToFootnotes } from '../frontend/lib/typst/references.ts'
+
+test('双语摘要保留原文与目录锚点，分享描述按内容语言选择', async () => {
+  const source = [
+    '= 副标题',
+    '*Subtitle*',
+    '#html.elem("hr")',
+    '= 摘要 <摘要>',
+    '研究保留 _行内格式_。',
+    '*关键词*：排版',
+    '*Abstract*: This keeps #link("https://example.com")[links].',
+    'This is the second paragraph.',
+    '*Keywords*: typography',
+    '正文第一句。正文第二句。',
+    '= 引言',
+    '章节正文。',
+  ].join('\n\n')
+  try {
+    const { html, headings } = await compileTypst(source)
+    assert.deepEqual(headings.map(({ slug, depth }) => [slug, depth]), [
+      ['副标题', 2], ['摘要', 2], ['abstract', 2], ['引言', 2],
+    ])
+    assert.match(html, /<section class="typst-abstract" lang="zh" aria-label="摘要"><h2 id="摘要">摘要<\/h2><p>研究保留 <em>行内格式<\/em>。<\/p><p class="typst-abstract-keywords"><strong>关键词<\/strong>：排版<\/p><\/section>/)
+    assert.match(html, /<section class="typst-abstract" lang="en" aria-label="Abstract"><h2 id="abstract">Abstract<\/h2><p>This keeps <a href="https:\/\/example\.com">links<\/a>\.<\/p><p>This is the second paragraph\.<\/p><p class="typst-abstract-keywords"><strong>Keywords<\/strong>: typography<\/p><\/section>/)
+    assert.deepEqual(extractProseParagraphs(html, foldKey).map(({ text }) => text), [
+      'Subtitle', '正文第一句。正文第二句。', '章节正文。',
+    ])
+
+    const post = { data: { description: '', title: '文章' }, rendered: { html } } as Post
+    assert.equal(postDescription(post, 'zh'), '研究保留 行内格式。')
+    assert.equal(postDescription(post, 'en'), 'This keeps links. This is the second paragraph.')
+    assert.equal(postDescription({ ...post, data: { ...post.data, description: ' 手填描述 ' } }, 'zh'), '手填描述')
+    assert.equal(postDescription({ ...post, rendered: { html: '<p>正文回退。</p>' } }, 'zh'), '正文回退。')
+  } finally {
+    await disposeTypstCompiler()
+  }
+})
+
+test('正式章节里的小结仍留在普通正文中', async () => {
+  try {
+    const { html, headings } = await compileTypst('= 第一节\n\n正文。\n\n== 摘要\n\n这一节的小结。')
+    assert.doesNotMatch(html, /typst-abstract/)
+    assert.deepEqual(headings.map(({ slug }) => slug), ['第一节', '摘要'])
+    assert.match(html, /<p>这一节的小结。<\/p>/)
+  } finally {
+    await disposeTypstCompiler()
+  }
+})
 
 test('Typst 保留目录、代码、表头、数学和站内图片', async () => {
   const source = [

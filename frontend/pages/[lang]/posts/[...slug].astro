@@ -18,7 +18,7 @@ import {
   type PostItem,
 } from '../../../lib/posts'
 import { ogImageUrl, postRoute } from '../../../lib/urls'
-import { postText } from '../../../lib/post-text'
+import { postDescription } from '../../../lib/post-text'
 
 export async function getStaticPaths() {
   const posts = await getVisiblePosts()
@@ -86,8 +86,7 @@ const canonical = getAbsoluteLocaleUrl(
 
 /** OG 图 —— 全站共用一张静态品牌图 */
 const ogImage = ogImageUrl(Astro.site ?? Astro.url)
-const description = post.data.description.trim() || Array.from(postText(post, { excludeCode: true }))
-  .slice(0, 160).join('').trim() || post.data.title
+const description = postDescription(post, contentLocale)
 
 /**
  * 文章级结构化数据。

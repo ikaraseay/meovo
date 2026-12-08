@@ -6,6 +6,7 @@ import { toText } from 'hast-util-to-text'
 import { codeToHast } from 'shiki'
 import type { Element, Root } from 'hast'
 import { CLASS } from '../dom-contract.ts'
+import { groupTypstAbstracts } from './abstract.ts'
 
 export interface TypstHeading {
   depth: number
@@ -162,6 +163,7 @@ export async function postProcessTypstHtml(html: string): Promise<{
   prepareImages(tree)
   const body = sanitize(tree, SCHEMA)
   if (body.type !== 'root') throw new Error('Invalid Typst HTML fragment')
+  groupTypstAbstracts(body)
   const slugger = new GithubSlugger()
   const headings: TypstHeading[] = []
   const codeBlocks: Element[] = []
